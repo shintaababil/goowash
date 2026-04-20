@@ -8,16 +8,28 @@ use Illuminate\Support\Facades\Auth;
 
 class RoleMiddleware
 {
-    public function handle(Request $request, Closure $next, $role)
+    /**
+     * Handle incoming request
+     */
+    public function handle(Request $request, Closure $next, ...$roles)
     {
-        // wajib login dulu
+        // 🔐 cek login
         if (!Auth::check()) {
-            return redirect('/login');
+            return redirect()->route('login');
         }
 
-        // cek role
-        if (Auth::user()->role !== $role) {
-            abort(403, 'Kamu tidak punya akses');
+        // 🔐 cek role
+        if (!in_array(Auth::user()->role, $roles)) {
+
+            // jika request API
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Akses ditolak'
+                ], 403);
+            }
+
+            // jika web
+            abort(403, 'Akses ditolak');
         }
 
         return $next($request);

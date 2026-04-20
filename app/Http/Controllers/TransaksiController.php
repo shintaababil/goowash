@@ -5,65 +5,191 @@ namespace App\Http\Controllers;
 use App\Models\Transaksi;
 use App\Models\Customer;
 use App\Models\Service;
+use App\Models\Member;
 use Illuminate\Http\Request;
 
 class TransaksiController extends Controller
 {
+    // =====================
+    // INDEX
+    // =====================
     public function index()
     {
         $transaksis = Transaksi::with(['customer', 'service'])
             ->latest()
-            ->paginate(5);
+            ->paginate(10);
 
         return view('transaksi.index', compact('transaksis'));
     }
 
+    // =====================
+    // CREATE
+    // =====================
     public function create()
     {
-        $customers = Customer::all();
+        $user = auth()->user();
+
         $services = Service::all();
+
+        if ($user->role === 'customer') {
+            return view('transaksi.create_customer', compact('services'));
+        }
+
+        $customers = Customer::all();
 
         return view('transaksi.create', compact('customers', 'services'));
     }
 
+    // =====================
+    // STORE
+    // =====================
     public function store(Request $request)
     {
-        $data = $request->validate([
-            'customer_id' => 'required|exists:customers,id',
-            'service_id'  => 'required|exists:services,id',
-            'qty'         => 'required|integer|min:1',
+        $request->validate([
+            'service_id' => 'required|exists:services,id',
+            'berat'      => 'required|numeric|min:1',
+            'status'     => 'required|in:proses,selesai,diambil',
         ]);
 
-        $service = Service::findOrFail($data['service_id']);
-        $customer = Customer::with('member')->findOrFail($data['customer_id']);
+        $user = auth()->user();
 
-        // total
-        $total = $service->harga * $data['qty'];
+        // =====================
+        // AMBIL CUSTOMER
+        // =====================
+        $customer = null;
 
-        // diskon 10% kalau member
-        $diskon = $customer->member ? ($total * 0.1) : 0;
+        if ($user->role === 'customer') {
 
-        $total_bayar = $total - $diskon;
+            $customer = Customer::where('user_id', $user->id)->first();
 
+            if (!$customer) {
+                return redirect()->route('dashboard')
+                    ->with('error', 'Data customer belum terhubung dengan akun ini.');
+            }
+
+        } else {
+
+            $request->validate([
+                'customer_id' => 'required|exists:customers,id',
+            ]);
+
+            $customer = Customer::find($request->customer_id);
+
+            if (!$customer) {
+                return redirect()->back()
+                    ->with('error', 'Customer tidak ditemukan.');
+            }
+        }
+
+        // =====================
+        // SERVICE
+        // =====================
+        $service = Service::findOrFail($request->service_id);
+
+        // =====================
+        // HITUNG TOTAL
+        // =====================
+        $subtotal = $service->harga * $request->berat;
+
+        $isMember = Member::where('customer_id', $customer->id)->exists();
+
+        $diskon = $isMember ? $subtotal * 0.1 : 0;
+
+        $total = $subtotal - $diskon;
+
+        // =====================
+        // SIMPAN TRANSAKSI
+        // =====================
         Transaksi::create([
-            'customer_id' => $data['customer_id'],
-            'service_id'  => $data['service_id'],
-            'qty'         => $data['qty'],
-            'total_harga' => $total,
+            'customer_id' => $customer->id,
+            'service_id'  => $service->id,
+            'qty'         => $request->berat,
             'diskon'      => $diskon,
-            'total_bayar' => $total_bayar,
+            'total_harga' => $subtotal,
+            'total_bayar' => $total,
+            'status'      => $request->status,
         ]);
 
-        return redirect()->route('transaksi.index')
-            ->with('success', 'Transaksi berhasil ditambahkan!');
+        // =====================
+        // REDIRECT BERDASARKAN ROLE
+        // =====================
+        if ($user->role === 'customer') {
+            return redirect()
+                ->route('dashboard')
+                ->with('success', 'Pesanan laundry berhasil dibuat');
+        }
+
+        return redirect()
+            ->route('transaksi.index')
+            ->with('success', 'Transaksi berhasil dibuat');
     }
 
-    public function destroy($id)
+    // =====================
+    // SHOW
+    // =====================
+    public function show(Transaksi $transaksi)
     {
-        $transaksi = Transaksi::findOrFail($id);
+        $transaksi->load(['customer', 'service']);
+
+        return view('transaksi.show', compact('transaksi'));
+    }
+
+    // =====================
+    // EDIT
+    // =====================
+    public function edit(Transaksi $transaksi)
+    {
+        return view('transaksi.edit', [
+            'transaksi' => $transaksi,
+            'customers' => Customer::all(),
+            'services'  => Service::all(),
+        ]);
+    }
+
+    // =====================
+    // UPDATE
+    // =====================
+    public function update(Request $request, Transaksi $transaksi)
+    {
+        $request->validate([
+            'customer_id' => 'required|exists:customers,id',
+            'service_id'  => 'required|exists:services,id',
+            'berat'       => 'required|numeric|min:1',
+            'status'      => 'required|in:proses,selesai,diambil',
+        ]);
+
+        $service = Service::findOrFail($request->service_id);
+
+        $subtotal = $service->harga * $request->berat;
+
+        $isMember = Member::where('customer_id', $request->customer_id)->exists();
+
+        $diskon = $isMember ? $subtotal * 0.1 : 0;
+
+        $total = $subtotal - $diskon;
+
+        $transaksi->update([
+            'customer_id' => $request->customer_id,
+            'service_id'  => $service->id,
+            'qty'         => $request->berat,
+            'diskon'      => $diskon,
+            'total_harga' => $subtotal,
+            'total_bayar' => $total,
+            'status'      => $request->status,
+        ]);
+
+        return redirect()
+            ->route('transaksi.index')
+            ->with('success', 'Transaksi berhasil diperbarui');
+    }
+
+    // =====================
+    // DELETE
+    // =====================
+    public function destroy(Transaksi $transaksi)
+    {
         $transaksi->delete();
 
-        return redirect()->route('transaksi.index')
-            ->with('success', 'Transaksi berhasil dihapus!');
+        return back()->with('success', 'Data berhasil dihapus');
     }
 }

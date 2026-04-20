@@ -8,11 +8,35 @@ use Illuminate\Database\Eloquent\Model;
 class Customer extends Model
 {
     use HasFactory;
-    protected $fillable = ['nama_customer','no_hp','alamat'];
 
+    protected $fillable = [
+        'user_id',          // 🔥 PENTING (WAJIB TAMBAH)
+        'nama_customer',
+        'no_hp',
+        'alamat'
+    ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | RELASI
+    |--------------------------------------------------------------------------
+    */
+
+    // customer milik 1 user
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    // customer punya banyak transaksi
+    public function transaksis()
+    {
+        return $this->hasMany(Transaksi::class);
+    }
+
+    // customer punya 1 member
     public function member()
-{
-    return $this->hasOne(Member::class);
+    {
+        return $this->hasOne(Member::class);
+    }
 }
-}
-

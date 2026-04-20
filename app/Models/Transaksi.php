@@ -12,7 +12,8 @@ class Transaksi extends Model
         'qty',
         'total_harga',
         'diskon',
-        'total_bayar'
+        'total_bayar',
+        'status'
     ];
 
     public function customer()
